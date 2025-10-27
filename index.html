@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="fr">
+
+<head>
+    <meta charset="utf-8" />
+    <title>Reco vocale — start/stop + pauses</title>
+    <style>
+        body {
+            font-family: system-ui, sans-serif;
+            max-width: 700px;
+            margin: 2rem auto;
+        }
+
+        #status {
+            opacity: .7
+        }
+
+        #live {
+            border: 1px dashed #ccc;
+            padding: .5rem;
+            min-height: 2rem;
+            margin: .5rem 0
+        }
+
+        textarea {
+            width: 100%;
+            height: 8rem
+        }
+    </style>
+</head>
+
+<body>
+    <h1>Reconnaissance vocale (FR)</h1>
+    <button id="toggle">Démarrer</button>
+    <span id="status">inactif</span>
+
+    <h2>Texte en cours</h2>
+    <div id="live"></div>
+
+    <h2>Texte final</h2>
+    <textarea id="final" placeholder="Les phrases finalisées s’accumulent ici..."></textarea>
+
+    <script>
+        const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!SR) {
+            alert("SpeechRecognition non supporté par ce navigateur.");
+        } else {
+            const rec = new SR();
+            rec.lang = "fr-FR";
+            rec.continuous = true;        // garde la session “ouverte” entre les pauses
+            rec.interimResults = true;     // affiche les résultats intermédiaires
+
+            const btn = document.getElementById("toggle");
+            const status = document.getElementById("status");
+            const live = document.getElementById("live");
+            const finalOut = document.getElementById("final");
+
+            let running = false;
+            let idleTimer = null;
+            const IDLE_LIMIT_MS = 15000;   // auto-stop après 15 s de silence (ajuste à ton goût)
+
+            const bumpIdle = () => {
+                clearTimeout(idleTimer);
+                idleTimer = setTimeout(() => {
+                    if (running) {
+                        running = false;
+                        rec.stop();
+                        status.textContent = "arrêt (inactivité)";
+                        btn.textContent = "Démarrer";
+                    }
+                }, IDLE_LIMIT_MS);
+            };
+
+            btn.onclick = () => {
+                if (!running) {
+                    running = true;
+                    rec.start();
+                    status.textContent = "à l’écoute…";
+                    btn.textContent = "Arrêter";
+                    bumpIdle();
+                } else {
+                    running = false;
+                    rec.stop();
+                    status.textContent = "arrêté";
+                    btn.textContent = "Démarrer";
+                    clearTimeout(idleTimer);
+                }
+            };
+
+            rec.onresult = (e) => {
+                let interim = "";
+                let fin = "";
+                for (let i = e.resultIndex; i < e.results.length; i++) {
+                    const t = e.results[i][0].transcript;
+                    if (e.results[i].isFinal) fin += t + " ";
+                    else interim += t;
+                }
+                if (interim) live.textContent = interim;
+                if (fin) finalOut.value += fin;
+                bumpIdle();
+            };
+
+            rec.onend = () => {
+                // Chrome peut s’arrêter après une pause ; on relance seulement si “running” est vrai
+                if (running) {
+                    status.textContent = "reprise…";
+                    setTimeout(() => rec.start(), 100);
+                    bumpIdle();
+                }
+            };
+
+            rec.onerror = (e) => {
+                status.textContent = `erreur: ${e.error}${e.message ? " — " + e.message : ""}`;
+                // si “network” fréquent en Chromium, laisses “running” à false
+                running = false;
+                btn.textContent = "Démarrer";
+                clearTimeout(idleTimer);
+            };
+
+            rec.onstart = bumpIdle;
+            rec.onaudiostart = bumpIdle;
+            rec.onspeechstart = bumpIdle;
+        }
+    </script>
+</body>
+
+</html>
